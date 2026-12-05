@@ -24,7 +24,12 @@ Method (fitted on the 12 public practice snapshots):
     / sigma, minus a penalty for how noisy its daily series is around the
     trend (noisy "growth" is less trustworthy). Few-days-old launches get a
     wide sigma, so they rank below steady growers with the same median
-    projection -- they are lottery tickets, not sure things.
+    projection -- they are lottery tickets, not sure things. A game also
+    loses z when its staying power is weak: fewer than 2% of its visits
+    became favorites, or an average session under 6 minutes (breakouts
+    keep ~7% favorites and ~17-minute sessions; only 2 of the 68 practice
+    breakouts fall below either floor). High favorites/session never add
+    z -- extreme values there are noise, not signal.
   * How many games to list is decided, not fixed: the platform drift also
     estimates how many breakouts the week should hold (viral ~15, normal
     ~5-6, quiet ~2-3, none ~0). The program picks the list length that
@@ -56,8 +61,13 @@ G_LO = -0.05
 DRIFT_W = 0.5         # weight of the platform-wide drift on future growth
 SIG0 = 0.5            # base sigma of log projected gain
 SIG1 = 0.5            # extra sigma for games with few days of history
-NOISE_W = 1.5         # penalty per unit of log-residual noise
+NOISE_W = 2.0         # penalty per unit of log-residual noise (raised from
+                      # 1.5: one-day spikes that decay leave a noisy series
+                      # and were still ranking in the top 10)
 ABSTAIN_MS = -0.015   # platform drift below this -> expect a no-breakout week
+Q_GATE_FAV = 0.02      # favorites share below this -> weak staying power
+Q_GATE_SESS = 6.0      # average session (minutes) below this -> weak staying power
+Q_GATE_PEN = 0.8       # z penalty per failed staying-power gate
 
 # Platform drift (median slope over all games) -> expected breakout count.
 # Quiet weeks hold 2-4 breakouts, normal weeks 4-8, viral weeks 11-18.
@@ -176,6 +186,19 @@ def score_game(game, feats, drift):
     sigma = SIG0 + SIG1 / math.sqrt(feats["n"])
     z = (math.log(gain) - math.log(need)) / sigma
     z -= NOISE_W * feats["noise"]
+    # Staying power: the simulation's breakouts keep a larger share of
+    # their visits as favorites and hold players for longer sessions
+    # (breakout medians: ~7% favorites, ~17 min; other eligible games:
+    # ~4.5%, ~13 min). Only 2 of the 68 practice breakouts fall below
+    # either floor, so a game below a floor loses z; nothing is ever
+    # boosted for high favorites/session, because extreme values there
+    # (e.g. a 50-minute session) are noise and were promoting flat games
+    # above real breakouts in quiet weeks.
+    if visits > 0 and game.get("favorites", 0) / visits < Q_GATE_FAV:
+        z -= Q_GATE_PEN
+    sess = game.get("avg_session_min") or 0.0
+    if 0 < sess < Q_GATE_SESS:
+        z -= Q_GATE_PEN
     return z
 
 

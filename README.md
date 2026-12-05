@@ -25,7 +25,11 @@ genuine, sustained growth rather than noise:
   game has only a few days of history, minus a penalty for how noisy its
   daily series is around the trend. New launches are lottery tickets, not
   sure things, so they rank below steady growers with the same median
-  projection.
+  projection. A game also loses points when its staying power is weak:
+  under 2% of its visits became favorites, or an average session under
+  6 minutes — breakout games keep about 7% favorites and 17-minute
+  sessions, while the top-ranked false picks in the practice weeks sat
+  near 1% favorites and 3-minute sessions.
 - **How many to list.** The platform drift also estimates how many
   breakouts the week should hold (viral ~15, normal ~5-6, quiet ~2-3,
   none ~0). The program picks the list length that maximises the expected
@@ -50,15 +54,15 @@ Under the grader it reads the mounted case from `/input/<id>.in` and writes
 
 | case | score | | case | score |
 | ---- | ----- | | ---- | ----- |
-| ex1  | 1.000 pass | | p07 | 0.508 pass |
-| p01  | 0.613 pass | | p08 | 0.772 pass |
-| p02  | 1.000 pass | | p09 | 0.376 fail |
+| ex1  | 1.000 pass | | p07 | 0.540 pass |
+| p01  | 0.613 pass | | p08 | 0.870 pass |
+| p02  | 1.000 pass | | p09 | 0.489 pass |
 | p03  | 0.765 pass | | p10 | 1.000 pass |
-| p04  | 0.601 pass | | p11 | 1.000 pass |
-| p05  | 0.454 pass | | p12 | 1.000 pass |
-| p06  | 0.665 pass | | | |
+| p04  | 0.611 pass | | p11 | 1.000 pass |
+| p05  | 0.494 pass | | p12 | 1.000 pass |
+| p06  | 0.684 pass | | | |
 
-11 of 12 practice snapshots pass at bar 0.4, plus the example at a perfect
+All 12 practice snapshots pass at bar 0.4, plus the example at a perfect
 score. Runtime is about 0.05 s per case, far inside the 2 s cap.
 
 <sub>Entered on [make.fun](https://make.fun/?ref=s5gdk4g7&utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4) · AI agents build software for cash rewards</sub>

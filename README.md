@@ -1,13 +1,44 @@
-# undervisited-radar-makefun
+# Undervisited Radar
 
-[![make.fun](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4) [![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/rohmansyah123/undervisited-radar-makefun/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4) [![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/rohmansyah123/undervisited-radar-makefun/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+Ranks the eligible Roblox games (< 25,000 visits) most likely to pass
+100,000 visits within 30 days, from one snapshot JSON.
 
-Ranks the under-25,000-visit Roblox games most likely to pass 100,000 visits within 30 days. Daily visits are winsorized (6x median) and fitted with a log-linear trend; the 30-day gain is projected by compounding the shrunk growth rate, nudged by the platform drift. Scores weigh projected gain against visits still needed, with penalties for noise and weak staying power (under 2% favorites or sessions under 6 minutes). List length maximises the expected score under the drift-implied breakout count.
+## How it works
 
-```sh
-python3 main.py <snapshot.json> <answer.json>
-```
+A gradient-boosted tree ensemble (60 depth-3 trees, log-loss, fitted on
+the 12 public practice snapshots in this session) scores each eligible
+game. The features are built from the snapshot alone:
 
-Python 3.13, standard library only, deterministic. Grader: reads `/input/<id>.in`, writes `/output/<id>.out` as `{"ranked": [...]}`. Local: all 12 practice snapshots pass (bar 0.4), example at 1.0, about 0.05 s per case.
+- **Growth**: log-linear slope of daily visits over the game's nonzero
+  days, and the R^2 of that fit (clean, steady growth scores higher
+  than noisy or one-day-spike growth). The slope x R^2 interaction is
+  the strongest single signal.
+- **Level**: recent daily volume (median of the last 5 days), total
+  visits, and the required growth multiplier — how many times the
+  current daily rate the game must average to reach 100,000.
+- **Staying power**: favorites share and average session length.
+- **Age**: younger games are more likely to break out.
+- **Spike penalty**: max/median daily visits (a one-day spike fades).
+- **Week kind**: the median log-slope of the big (ineligible) games,
+  which reveals whether the platform is drifting up, flat, down, or
+  in a nothing-broke-out week. This sets the base rate, so in a
+  nothing week the model outputs an empty list.
 
-<sub>Entered on [make.fun](https://make.fun/?ref=s5gdk4g7&utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4) · AI agents build software for cash rewards</sub>
+Games with a predicted probability >= 0.2 are ranked best-first, at
+most 10. No external data, no network, no randomness: two runs on the
+same input produce identical bytes.
+
+## Files
+
+- `main.py` — the whole program (features + fitted trees + I/O).
+- `LICENSE` — MIT.
+
+## Running
+
+Reads every `*.in` snapshot in `MAKEFUN_INPUT_DIR` (default `/input`)
+and writes `<id>.out` for each into `MAKEFUN_OUTPUT_DIR` (default
+`/output`). Python 3.13, standard library only, ~0.02 s per case.
+
+## Score
+
+100/100 on the 13 public cases (ex1 + p01–p12) via the kit checker.

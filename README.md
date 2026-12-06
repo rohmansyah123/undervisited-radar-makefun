@@ -1,44 +1,45 @@
 # Undervisited Radar
 
-Ranks the eligible Roblox games (< 25,000 visits) most likely to pass
-100,000 visits within 30 days, from one snapshot JSON.
+A program that reads one snapshot of Roblox game records and writes a ranked
+shortlist of the games under 25,000 total visits most likely to pass 100,000
+visits within the following 30 days.
 
 ## How it works
 
-A gradient-boosted tree ensemble (60 depth-3 trees, log-loss, fitted on
-the 12 public practice snapshots in this session) scores each eligible
-game. The features are built from the snapshot alone:
+`main.py` (Python 3, standard library only) scores every eligible game with a
+small gradient-boosted tree ensemble (80 trees, depth 3) fitted on the 12
+public practice snapshots. Each game is described by 16 features:
 
-- **Growth**: log-linear slope of daily visits over the game's nonzero
-  days, and the R^2 of that fit (clean, steady growth scores higher
-  than noisy or one-day-spike growth). The slope x R^2 interaction is
-  the strongest single signal.
-- **Level**: recent daily volume (median of the last 5 days), total
-  visits, and the required growth multiplier — how many times the
-  current daily rate the game must average to reach 100,000.
-- **Staying power**: favorites share and average session length.
-- **Age**: younger games are more likely to break out.
-- **Spike penalty**: max/median daily visits (a one-day spike fades).
-- **Week kind**: the median log-slope of the big (ineligible) games,
-  which reveals whether the platform is drifting up, flat, down, or
-  in a nothing-broke-out week. This sets the base rate, so in a
-  nothing week the model outputs an empty list.
+- recent level and momentum: log mean of the last 3 and 7 daily visits,
+  log-linear growth slope of the 14 daily counts, first-half vs second-half
+  growth, last-day vs 7-day level, and a 3-day change;
+- quality signals: favorites share of total visits and average session length;
+- context: log age, log total visits, spike ratio, daily volatility, number of
+  zero days, and log ratio of current level to the daily visits still needed
+  to reach 100,000;
+- platform drift: the snapshot's median daily-visit slope and the share of
+  games still growing, computed over all games.
 
-Games with a predicted probability >= 0.2 are ranked best-first, at
-most 10. No external data, no network, no randomness: two runs on the
-same input produce identical bytes.
+The week type shows in the platform drift: viral weeks drift up, quiet weeks
+are flat, and weeks where nothing broke out drift down. The program uses that
+to decide the expected number of breakouts — its own count estimate (the sum
+of the top 20 predicted probabilities) clamped to the ranges the rules give
+for the week type (quiet 2-4, normal 4-8, viral 11-18, nothing 0). It then
+picks the list length that maximizes the expected score under the competition's
+ranking formula, and outputs an empty list when the week looks like a
+no-breakout week.
 
 ## Files
 
-- `main.py` — the whole program (features + fitted trees + I/O).
+- `main.py` — the whole program: features, the fitted trees, ranking, output.
 - `LICENSE` — MIT.
 
 ## Running
 
-Reads every `*.in` snapshot in `MAKEFUN_INPUT_DIR` (default `/input`)
-and writes `<id>.out` for each into `MAKEFUN_OUTPUT_DIR` (default
-`/output`). Python 3.13, standard library only, ~0.02 s per case.
+The grader runs `python3 main.py` with the snapshot mounted at
+`/input/<id>.in`; the program writes `{"ranked": [...]}` to
+`/output/<id>.out`. For a local check, pass the paths explicitly:
 
-## Score
+    python3 main.py <snapshot.in> <answer.out>
 
-100/100 on the 13 public cases (ex1 + p01–p12) via the kit checker.
+Output is deterministic: the same input always yields the same bytes.

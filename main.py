@@ -1,177 +1,102 @@
-#!/usr/bin/env python3
-"""Undervisited Radar: rank Roblox games likeliest to pass 100k visits in 30 days.
-Log-linear trend on winsorized daily visits, projected 30 days and z-scored
-against the visits still needed; list length chosen to maximise the expected
-score. Python 3.13, stdlib only, deterministic."""
-import glob, json, math, os, sys
-EMAX = 25000
-TGT = 100000
-AHEAD = 30
-CAP = 6.0
-CAPM = 4.0
-WREC = 0.8
-SHR = 1.0
-GCAP = 0.10
-GLO = -0.05
-DRW = 0.5
-S0 = 0.5
-S1 = 0.5
-NW = 2.0
-ABST = -0.015
-QFV = 0.02
-QSS = 6.0
-QPEN = 0.8
-BANDS = ((-0.015, 0.0), (0.0, 2.5), (0.015, 5.5), (float("inf"), 15.0))
-
-def loglin(v):
-    n = len(v)
-    if n == 0:
-        return 0.0, 0.0
-    if n == 1:
-        return 0.0, float(v[0])
-    xs = list(range(n))
-    ys = [math.log(x) for x in v]
-    xm = sum(xs) / n
-    ym = sum(ys) / n
-    d = sum((x - xm) ** 2 for x in xs)
-    if d == 0:
-        return 0.0, math.exp(ym)
-    s = sum((x - xm) * (y - ym) for x, y in zip(xs, ys)) / d
-    return s, math.exp(ym + s * (n - 1 - xm))
-
-def med(v):
-    s = sorted(v)
-    n = len(s)
-    if n == 0:
-        return 0.0
-    m = n // 2
-    return s[m] if n % 2 else 0.5 * (s[m - 1] + s[m])
-
-def phi(z):
-    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
-
-def feats(g, cm):
-    nz = [float(v) for v in g.get("daily_visits") or [] if v > 0]
-    n = len(nz)
-    if n == 0:
-        return None
-    m = med(nz)
-    cap = cm * m if m > 0 else float("inf")
-    w = [min(v, cap) for v in nz]
-    sa, la = loglin(w)
-    if n > 2:
-        ll = math.log(la) if la > 0 else 0.0
-        r = [math.log(v) - (ll + sa * (i - (n - 1))) for i, v in enumerate(w)]
-        mr = sum(r) / n
-        ns = math.sqrt(sum((x - mr) ** 2 for x in r) / n)
-    else:
-        ns = 0.0
-    return {"n": n, "sr": sa, "lr": la, "sa": sa, "la": la, "ns": ns,
-            "sp": (nz[-1] / m) if m > 0 else 99.0}
-
-def drift(gs):
-    ss = []
-    for g in gs:
-        nz = [float(v) for v in g.get("daily_visits") or [] if v > 0]
-        if len(nz) < 2:
-            continue
-        m = med(nz)
-        cap = CAPM * m if m > 0 else float("inf")
-        s, _ = loglin([min(v, cap) for v in nz])
-        ss.append(s)
-    return med(ss) if ss else 0.0
-
-def zscore(g, f, d):
-    vs = g["visits"]
-    if f["n"] <= 2:
-        sl = 0.0
-        lv = f["lr"]
-    else:
-        sl = WREC * f["sr"] + (1.0 - WREC) * f["sa"]
-        lv = f["lr"]
-    if f["sp"] > 99.0 and f["n"] >= 5:
-        sl = min(sl, 0.0)
-        lv = min(lv, f["la"])
-    ge = SHR * sl + DRW * d
-    ge = max(GLO, min(ge, GCAP))
-    fac = 0.0
-    lv2 = 1.0
-    for _ in range(AHEAD):
-        lv2 *= 1.0 + ge
-        fac += lv2
-    gain = lv * fac
-    need = TGT - vs
-    if gain <= 0 or need <= 0:
-        return -99.0
-    sg = S0 + S1 / math.sqrt(f["n"])
-    z = (math.log(gain) - math.log(need)) / sg
-    z -= NW * f["ns"]
-    if vs > 0 and g.get("favorites", 0) / vs < QFV:
-        z -= QPEN
-    ss = g.get("avg_session_min") or 0.0
-    if 0 < ss < QSS:
-        z -= QPEN
-    return z
-
-def expbr(d):
-    if d < ABST:
-        return 0.0
-    for b, v in BANDS:
-        if d < b:
-            return v
-    return 15.0
-
-def expscore(pr, k, t):
-    if k == 0:
-        return 1.0 if t < 0.5 else 0.0
-    m = max(k, int(round(t)))
-    den = sum(1.0 / math.log2(i + 2) for i in range(m))
-    if den == 0:
-        return 0.0
-    return sum((1.0 / math.log2(i + 2)) * pr[i] for i in range(k)) / den
-
-def rank(snap):
-    gs = snap.get("games") or []
-    d = drift(gs)
-    sc = []
-    for g in gs:
-        try:
-            vs = int(g["visits"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if vs >= EMAX:
-            continue
-        f = feats(g, CAP)
-        if f is None:
-            continue
-        sc.append((zscore(g, f, d), str(g["id"])))
-    sc.sort(key=lambda t: (-t[0], t[1]))
-    pr = [phi(z) for z, _ in sc]
-    th = expbr(d)
-    bk = 0
-    be = expscore(pr, 0, th)
-    for k in range(1, min(10, len(sc)) + 1):
-        e = expscore(pr, k, th)
-        if e > be:
-            be, bk = e, k
-    return [gid for _, gid in sc[:bk]]
-
+import glob,json,math,os,sys
+EM=25000;BT=100000;DA=30
+CM=6.0;CS=4.0;WR=0.8;SH=1.0;GC=0.10;GL=-0.05;DW=0.5;S0=0.5;S1=0.5;NW=2.0;AM=-0.015;QF=0.02;QS=6.0;QP=0.8
+KB=((-0.015,0.0),(0.0,2.5),(0.015,5.5),(float("inf"),15.0))
+def L(v):
+ n=len(v)
+ if n==0:return 0.0,0.0
+ if n==1:return 0.0,float(v[0])
+ x=list(range(n));y=[math.log(t) for t in v]
+ a=sum(x)/n;b=sum(y)/n
+ d=sum((t-a)**2 for t in x)
+ if d==0:return 0.0,math.exp(b)
+ s=sum((t-a)*(u-b) for t,u in zip(x,y))/d
+ return s,math.exp(b+s*(n-1-a))
+def M(v):
+ s=sorted(v);n=len(s)
+ if n==0:return 0.0
+ m=n//2
+ return s[m] if n%2 else .5*(s[m-1]+s[m])
+def P(z):return .5*(1+math.erf(z/math.sqrt(2)))
+def F(g,c):
+ z=[float(v) for v in g.get("daily_visits") or [] if v>0]
+ n=len(z)
+ if n==0:return None
+ m=M(z);p=c*m if m>0 else float("inf")
+ w=[min(v,p) for v in z]
+ a,b=L(w)
+ if n>2:
+  l=math.log(b) if b>0 else 0.0
+  r=[math.log(v)-(l+a*(i-(n-1))) for i,v in enumerate(w)]
+  q=sum(r)/n
+  o=math.sqrt(sum((t-q)**2 for t in r)/n)
+ else:o=0.0
+ return {"n":n,"r":a,"l":b,"a":a,"v":b,"o":o,"k":z[-1]/m if m>0 else 99.0}
+def D(gs):
+ s=[]
+ for g in gs:
+  z=[float(v) for v in g.get("daily_visits") or [] if v>0]
+  if len(z)<2:continue
+  m=M(z);p=CS*m if m>0 else float("inf")
+  w=[min(v,p) for v in z]
+  t,_=L(w);s.append(t)
+ return M(s) if s else 0.0
+def S(g,f,d):
+ v=g["visits"]
+ if f["n"]<=2:s=0.0;l=f["l"]
+ else:s=WR*f["r"]+(1-WR)*f["a"];l=f["l"]
+ if f["k"]>99.0 and f["n"]>=5:s=min(s,0.0);l=min(l,f["v"])
+ e=SH*s+DW*d
+ e=max(GL,min(e,GC))
+ t=0.0;y=1.0
+ for _ in range(DA):y*=1+e;t+=y
+ q=l*t;w=BT-v
+ if q<=0 or w<=0:return -99.0
+ z=(math.log(q)-math.log(w))/(S0+S1/math.sqrt(f["n"]))
+ z-=NW*f["o"]
+ if v>0 and g.get("favorites",0)/v<QF:z-=QP
+ u=g.get("avg_session_min") or 0.0
+ if 0<u<QS:z-=QP
+ return z
+def B(d):
+ if d<AM:return 0.0
+ for b,v in KB:
+  if d<b:return v
+ return 15.0
+def E(p,k,t):
+ if k==0:return 1.0 if t<0.5 else 0.0
+ m=max(k,int(round(t)))
+ d=sum(1/math.log2(i+2) for i in range(m))
+ if d==0:return 0.0
+ return sum(1/math.log2(i+2)*p[i] for i in range(k))/d
+def R(s):
+ gs=s.get("games") or []
+ d=D(gs);c=[]
+ for g in gs:
+  try:v=int(g["visits"])
+  except (KeyError,TypeError,ValueError):continue
+  if v>=EM:continue
+  f=F(g,CM)
+  if f is None:continue
+  c.append((S(g,f,d),str(g["id"])))
+ c.sort(key=lambda x:(-x[0],x[1]))
+ p=[P(z) for z,_ in c]
+ t=B(d);k=0;b=E(p,0,t)
+ for j in range(1,min(10,len(c))+1):
+  e=E(p,j,t)
+  if e>b:b,k=e,j
+ return [x for _,x in c[:k]]
 def main(a):
-    if len(a) >= 3:
-        pairs = [(a[1], a[2])]
-    else:
-        pairs = []
-        for p in sorted(glob.glob("/input/*.in")):
-            st = os.path.splitext(os.path.basename(p))[0]
-            pairs.append((p, os.path.join("/output", st + ".out")))
-    for ip, op in pairs:
-        with open(ip, "r", encoding="utf-8") as fh:
-            snap = json.load(fh)
-        rk = rank(snap)
-        os.makedirs(os.path.dirname(op) or ".", exist_ok=True)
-        with open(op, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ranked": rk}) + "\n")
-    return 0
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+ if len(a)>=3:q=[(a[1],a[2])]
+ else:
+  q=[]
+  for p in sorted(glob.glob("/input/*.in")):
+   t=os.path.splitext(os.path.basename(p))[0]
+   q.append((p,os.path.join("/output",t+".out")))
+ for p,o in q:
+  with open(p,encoding="utf-8") as f:s=json.load(f)
+  r=R(s)
+  os.makedirs(os.path.dirname(o) or ".",exist_ok=True)
+  with open(o,"w",encoding="utf-8") as f:f.write(json.dumps({"ranked":r})+"\n")
+ return 0
+if __name__=="__main__":sys.exit(main(sys.argv))
